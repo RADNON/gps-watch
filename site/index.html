@@ -124,6 +124,27 @@
       <span><i class="dot" style="background:var(--spoof)"></i>Spoofing signs now</span>
       <span><i class="dot" style="border:2px solid var(--open)"></i>Open incident</span>
     </div>
+    <div class="card" id="stats" style="margin-top:16px">
+      <h2>Statistics — jamming, spoofing &amp; interference</h2>
+      <div class="st-top">
+        <div class="st-tabs" role="tablist" aria-label="Period">
+          <button type="button" role="tab" data-v="day" aria-selected="true">Daily</button>
+          <button type="button" role="tab" data-v="week" aria-selected="false">Weekly</button>
+          <button type="button" role="tab" data-v="month" aria-selected="false">Monthly</button>
+          <button type="button" role="tab" data-v="year" aria-selected="false">Yearly</button>
+        </div>
+        <div class="st-nav">
+          <button type="button" id="st-prev" aria-label="Previous period">‹</button>
+          <span id="st-label">–</span>
+          <button type="button" id="st-next" aria-label="Next period">›</button>
+        </div>
+        <div class="st-legend" id="st-legend"></div>
+      </div>
+      <div class="st-wrap"><svg id="st-svg" role="img" aria-label="Stacked bar chart of incidents"></svg><div id="st-tip" hidden></div></div>
+      <div class="st-foot"><span id="st-note">Bahrain time. Interference = team reports, not counting "Clear".</span>
+        <button type="button" id="st-tbtn">Show as table</button></div>
+      <div class="tablewrap" id="st-tablewrap" hidden><table id="st-table"></table></div>
+    </div>
   </div>
   <div style="display:grid; gap:16px; align-content:start">
     <div class="card">
@@ -149,27 +170,6 @@
       <h2>Monthly reports</h2>
       <div id="reports" class="muted">None yet — the first is made on the 1st of next month.</div>
     </div>
-  </div>
-  <div class="card wide" id="stats">
-    <h2>Statistics — jamming, spoofing &amp; interference</h2>
-    <div class="st-top">
-      <div class="st-tabs" role="tablist" aria-label="Period">
-        <button type="button" role="tab" data-v="day" aria-selected="true">Daily</button>
-        <button type="button" role="tab" data-v="week" aria-selected="false">Weekly</button>
-        <button type="button" role="tab" data-v="month" aria-selected="false">Monthly</button>
-        <button type="button" role="tab" data-v="year" aria-selected="false">Yearly</button>
-      </div>
-      <div class="st-nav">
-        <button type="button" id="st-prev" aria-label="Previous period">‹</button>
-        <span id="st-label">–</span>
-        <button type="button" id="st-next" aria-label="Next period">›</button>
-      </div>
-      <div class="st-legend" id="st-legend"></div>
-    </div>
-    <div class="st-wrap"><svg id="st-svg" role="img" aria-label="Stacked bar chart of incidents"></svg><div id="st-tip" hidden></div></div>
-    <div class="st-foot"><span id="st-note">Bahrain time. Interference = team reports, not counting "Clear".</span>
-      <button type="button" id="st-tbtn">Show as table</button></div>
-    <div class="tablewrap" id="st-tablewrap" hidden><table id="st-table"></table></div>
   </div>
   <div class="card wide" id="team">
     <h2>Team reports — GPS interference</h2>
