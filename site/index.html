@@ -82,6 +82,30 @@
     border:1px solid #2a5a80; margin:0 3px 3px 0; }
   .band.clear { background:#10241a; border-color:#2f7a52; color:#4ad18a; }
   td .band { margin-left:4px; }
+
+  /* ---- statistics chart ---- */
+  .st-top { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin-bottom:12px; }
+  .st-tabs { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .st-tabs button { background:transparent; color:var(--muted); border:0; padding:7px 14px; font:inherit; font-size:13px; cursor:pointer; }
+  .st-tabs button + button { border-left:1px solid var(--line); }
+  .st-tabs button[aria-selected=true] { background:#12283a; color:var(--text); font-weight:600; }
+  .st-nav { display:inline-flex; align-items:center; gap:6px; }
+  .st-nav button { background:#0f151c; color:var(--text); border:1px solid var(--line); border-radius:6px; width:30px; height:30px; cursor:pointer; font:inherit; }
+  .st-nav button:disabled { opacity:.35; cursor:default; }
+  .st-nav span { min-width:170px; text-align:center; font-weight:600; }
+  .st-legend { display:flex; flex-wrap:wrap; gap:14px; margin-left:auto; font-size:13px; }
+  .st-legend span { display:inline-flex; align-items:center; gap:6px; color:var(--text); }
+  .st-legend i { width:12px; height:12px; border-radius:3px; display:inline-block; }
+  .st-legend b { font-weight:700; }
+  .st-wrap { position:relative; }
+  #st-svg { width:100%; height:300px; display:block; }
+  #st-svg text { fill:var(--muted); font-size:11px; font-family:inherit; }
+  #st-tip { position:absolute; pointer-events:none; background:#0b1015; border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; font-size:12px; line-height:1.5; white-space:nowrap; box-shadow:0 6px 18px rgba(0,0,0,.4); }
+  #st-tip .r { display:flex; align-items:center; gap:6px; } #st-tip i { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  .st-foot { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:12px; color:var(--muted); gap:10px; flex-wrap:wrap; }
+  .st-foot button { background:transparent; color:var(--accent); border:0; font:inherit; font-size:12px; cursor:pointer; padding:0; }
+  #st-table td, #st-table th { padding:5px 8px; font-size:12px; } #st-table td:not(:first-child), #st-table th:not(:first-child) { text-align:right; }
 </style>
 </head>
 <body class="locked">
@@ -125,6 +149,27 @@
       <h2>Monthly reports</h2>
       <div id="reports" class="muted">None yet — the first is made on the 1st of next month.</div>
     </div>
+  </div>
+  <div class="card wide" id="stats">
+    <h2>Statistics — jamming, spoofing &amp; interference</h2>
+    <div class="st-top">
+      <div class="st-tabs" role="tablist" aria-label="Period">
+        <button type="button" role="tab" data-v="day" aria-selected="true">Daily</button>
+        <button type="button" role="tab" data-v="week" aria-selected="false">Weekly</button>
+        <button type="button" role="tab" data-v="month" aria-selected="false">Monthly</button>
+        <button type="button" role="tab" data-v="year" aria-selected="false">Yearly</button>
+      </div>
+      <div class="st-nav">
+        <button type="button" id="st-prev" aria-label="Previous period">‹</button>
+        <span id="st-label">–</span>
+        <button type="button" id="st-next" aria-label="Next period">›</button>
+      </div>
+      <div class="st-legend" id="st-legend"></div>
+    </div>
+    <div class="st-wrap"><svg id="st-svg" role="img" aria-label="Stacked bar chart of incidents"></svg><div id="st-tip" hidden></div></div>
+    <div class="st-foot"><span id="st-note">Bahrain time. Interference = team reports, not counting "Clear".</span>
+      <button type="button" id="st-tbtn">Show as table</button></div>
+    <div class="tablewrap" id="st-tablewrap" hidden><table id="st-table"></table></div>
   </div>
   <div class="card wide" id="team">
     <h2>Team reports — GPS interference</h2>
@@ -349,7 +394,132 @@
   $("f-from").addEventListener("change", renderTable);
   $("f-to").addEventListener("change", renderTable);
 
-  const refresh = () => { renderSummary(); renderTable(); };
+
+  // ---------------------------------------------------------------- statistics chart
+  const SERIES = [   // bottom -> top
+    { key: "jamming", name: "Jamming", color: "#e5533f" },
+    { key: "spoofing", name: "Spoofing", color: "#b36ad8" },
+    { key: "interference", name: "Interference", color: "#0fa596" },
+  ];
+  const H3 = 3 * 3600e3;                                   // Bahrain = UTC+3, no daylight saving
+  const bhD = ts => new Date(ts + H3);                     // read with getUTC*()
+  const fromBh = (y, m, d, h = 0) => Date.UTC(y, m, d, h) - H3;
+  const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  let stView = "day", stAnchor = Date.now(), stShowTable = false;
+
+  function stEvents() {
+    const ev = incs.filter(i => i.type === "jamming" || i.type === "spoofing").map(i => ({ t: Date.parse(i.first_seen), k: i.type }));
+    intIncidents().filter(i => !i.clear).forEach(i => ev.push({ t: i.ts, k: "interference" }));
+    return ev;
+  }
+
+  function stBuckets() {           // [{label, long, from, to}] in Bahrain time
+    const a = bhD(stAnchor), y = a.getUTCFullYear(), m = a.getUTCMonth(), d = a.getUTCDate();
+    const out = [];
+    if (stView === "day") {
+      for (let h = 0; h < 24; h++) out.push({ label: String(h).padStart(2, "0"), long: `${String(h).padStart(2,"0")}:00–${String(h).padStart(2,"0")}:59`, from: fromBh(y, m, d, h), to: fromBh(y, m, d, h + 1) });
+      return { out, title: `${String(d).padStart(2,"0")} ${MON[m]} ${y}` };
+    }
+    if (stView === "week") {
+      const start = d - a.getUTCDay();                      // week runs Sunday - Saturday
+      for (let i = 0; i < 7; i++) {
+        const f = fromBh(y, m, start + i), x = bhD(f);
+        out.push({ label: `${DOW[i]} ${x.getUTCDate()}`, long: `${DOW[i]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]}`, from: f, to: fromBh(y, m, start + i + 1) });
+      }
+      const s = bhD(out[0].from), e = bhD(out[6].from);
+      return { out, title: `${s.getUTCDate()} ${MON[s.getUTCMonth()]} – ${e.getUTCDate()} ${MON[e.getUTCMonth()]} ${e.getUTCFullYear()}` };
+    }
+    if (stView === "month") {
+      const n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      for (let i = 1; i <= n; i++) out.push({ label: String(i), long: `${i} ${MON[m]} ${y}`, from: fromBh(y, m, i), to: fromBh(y, m, i + 1) });
+      return { out, title: `${MON[m]} ${y}` };
+    }
+    for (let i = 0; i < 12; i++) out.push({ label: MON[i], long: `${MON[i]} ${y}`, from: fromBh(y, i, 1), to: fromBh(y, i + 1, 1) });
+    return { out, title: String(y) };
+  }
+
+  function stShift(dir) {
+    const a = bhD(stAnchor), y = a.getUTCFullYear(), m = a.getUTCMonth(), d = a.getUTCDate();
+    stAnchor = stView === "day" ? fromBh(y, m, d + dir, 12) : stView === "week" ? fromBh(y, m, d + 7 * dir, 12)
+             : stView === "month" ? fromBh(y, m + dir, 1, 12) : fromBh(y + dir, 0, 1, 12);
+    renderStats();
+  }
+
+  function renderStats() {
+    const { out: B, title } = stBuckets();
+    const ev = stEvents();
+    const counts = B.map(b => { const c = { jamming: 0, spoofing: 0, interference: 0 };
+      ev.forEach(e => { if (e.t >= b.from && e.t < b.to) c[e.k]++; }); return c; });
+    const tot = { jamming: 0, spoofing: 0, interference: 0 };
+    counts.forEach(c => SERIES.forEach(s => tot[s.key] += c[s.key]));
+    $("st-label").textContent = title;
+    $("st-next").disabled = B[B.length - 1].to > Date.now();
+    $("st-legend").innerHTML = SERIES.map(s => `<span><i style="background:${s.color}"></i>${s.name} <b>${tot[s.key]}</b></span>`).join("")
+      + (teamReports ? "" : `<span class="muted" title="Team reports not loaded">(interference not loaded)</span>`);
+
+    // ---- draw
+    const svg = $("st-svg"), W = svg.clientWidth || 900, Hh = 300, padL = 34, padR = 8, padT = 10, padB = 26;
+    const cw = W - padL - padR, ch = Hh - padT - padB;
+    const max = Math.max(1, ...counts.map(c => c.jamming + c.spoofing + c.interference));
+    const step = max <= 5 ? 1 : max <= 10 ? 2 : max <= 25 ? 5 : max <= 50 ? 10 : Math.ceil(max / 5 / 10) * 10;
+    const top = Math.ceil(max / step) * step;
+    const yS = v => padT + ch - v / top * ch;
+    const slot = cw / B.length, bw = Math.max(4, Math.min(42, slot * 0.68));
+    let g = `<g>`;
+    for (let v = 0; v <= top; v += step) g += `<line x1="${padL}" x2="${W - padR}" y1="${yS(v)}" y2="${yS(v)}" stroke="#263241" stroke-width="1"/><text x="${padL - 6}" y="${yS(v) + 4}" text-anchor="end">${v}</text>`;
+    const every = Math.max(1, Math.ceil(30 / slot));       // keep labels from touching on narrow screens
+    B.forEach((b, i) => {
+      const x = padL + slot * i + (slot - bw) / 2;
+      if (i % every === 0 || i === B.length - 1) g += `<text x="${x + bw / 2}" y="${Hh - 8}" text-anchor="middle">${esc(b.label)}</text>`;
+      let base = 0; const c = counts[i], sum = c.jamming + c.spoofing + c.interference;
+      if (sum) {
+        const yTop = yS(sum);
+        g += `<clipPath id="stc${i}"><rect x="${x}" y="${yTop}" width="${bw}" height="${yS(0) - yTop + 4}" rx="4"/></clipPath><g clip-path="url(#stc${i})">`;
+        SERIES.forEach(s => { const v = c[s.key]; if (!v) return;
+          const y1 = yS(base + v), y0 = yS(base);
+          g += `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1)}" fill="${s.color}" stroke="#161d26" stroke-width="2"/>`;
+          base += v; });
+        g += `</g>`;
+      }
+      g += `<rect class="hit" data-i="${i}" x="${padL + slot * i}" y="${padT}" width="${slot}" height="${ch}" fill="transparent"/>`;
+    });
+    g += `<line x1="${padL}" x2="${W - padR}" y1="${yS(0)}" y2="${yS(0)}" stroke="#3a4757" stroke-width="1"/></g>`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+    svg.innerHTML = g;
+
+    // ---- hover
+    const tip = $("st-tip");
+    svg.querySelectorAll("rect.hit").forEach(r => {
+      r.addEventListener("mousemove", ev2 => {
+        const i = +r.dataset.i, c = counts[i];
+        tip.innerHTML = `<b>${esc(B[i].long)}</b>` + [...SERIES].reverse().map(s => `<div class="r"><i style="background:${s.color}"></i>${s.name}: <b>${c[s.key]}</b></div>`).join("")
+          + `<div class="muted">Total: ${c.jamming + c.spoofing + c.interference}</div>`;
+        tip.hidden = false;
+        const box = svg.parentNode.getBoundingClientRect();
+        let lx = ev2.clientX - box.left + 14; if (lx + tip.offsetWidth > box.width) lx = ev2.clientX - box.left - tip.offsetWidth - 14;
+        tip.style.left = lx + "px"; tip.style.top = Math.max(0, ev2.clientY - box.top - 20) + "px";
+        r.setAttribute("fill", "rgba(255,255,255,.04)");
+      });
+      r.addEventListener("mouseleave", () => { tip.hidden = true; r.setAttribute("fill", "transparent"); });
+    });
+
+    // ---- table view
+    $("st-table").innerHTML = `<thead><tr><th>${stView === "day" ? "Hour" : stView === "year" ? "Month" : "Day"}</th>${SERIES.map(s => `<th>${s.name}</th>`).join("")}<th>Total</th></tr></thead><tbody>`
+      + B.map((b, i) => { const c = counts[i]; return `<tr><td>${esc(b.long)}</td>${SERIES.map(s => `<td>${c[s.key]}</td>`).join("")}<td>${c.jamming + c.spoofing + c.interference}</td></tr>`; }).join("")
+      + `<tr><td><b>Total</b></td>${SERIES.map(s => `<td><b>${tot[s.key]}</b></td>`).join("")}<td><b>${tot.jamming + tot.spoofing + tot.interference}</b></td></tr></tbody>`;
+  }
+
+  document.querySelectorAll(".st-tabs button").forEach(btn => btn.addEventListener("click", () => {
+    document.querySelectorAll(".st-tabs button").forEach(b => b.setAttribute("aria-selected", b === btn ? "true" : "false"));
+    stView = btn.dataset.v; stAnchor = Date.now(); renderStats();
+  }));
+  $("st-prev").onclick = () => stShift(-1);
+  $("st-next").onclick = () => stShift(1);
+  $("st-tbtn").onclick = () => { stShowTable = !stShowTable; $("st-tablewrap").hidden = !stShowTable; $("st-tbtn").textContent = stShowTable ? "Hide table" : "Show as table"; };
+  let stRz; window.addEventListener("resize", () => { clearTimeout(stRz); stRz = setTimeout(renderStats, 150); });
+
+  const refresh = () => { renderSummary(); renderTable(); renderStats(); };
   refresh();
 
   // ---------------------------------------------------------------- team reports panel
